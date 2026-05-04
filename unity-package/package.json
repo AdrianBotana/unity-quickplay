@@ -1,6 +1,6 @@
 {
   "name": "com.adrian.quickplay",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "Unity Quickplay Bridge",
   "description": "HTTP bridge for remote play/stop/pause control from VS Code (companion to the unity-quickplay VS Code extension).",
   "unity": "2021.3",

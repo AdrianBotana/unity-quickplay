@@ -5,23 +5,30 @@ type BridgeState = {
     isPlaying: boolean;
     isPaused: boolean;
     isCompiling: boolean;
+    errors: number;
 } | null;
 
 const CMD = {
     play: 'unityQuickplay.play',
     stop: 'unityQuickplay.stop',
-    pause: 'unityQuickplay.pause',
+    focusRefresh: 'unityQuickplay.focusRefresh',
     toggle: 'unityQuickplay.toggle',
 };
 
 let pollTimer: NodeJS.Timeout | undefined;
+let connectionItem: vscode.StatusBarItem;
 let playItem: vscode.StatusBarItem;
 let stopItem: vscode.StatusBarItem;
-let pauseItem: vscode.StatusBarItem;
+let focusRefreshItem: vscode.StatusBarItem;
 let lastState: BridgeState = null;
 let lastReachable: boolean | null = null;
+let lastLatencyMs = 0;
 
 export function activate(context: vscode.ExtensionContext) {
+    connectionItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 103);
+    connectionItem.text = '$(circle-slash) Unity';
+    context.subscriptions.push(connectionItem);
+
     playItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 102);
     playItem.command = CMD.play;
     playItem.text = '$(debug-start)';
@@ -32,15 +39,16 @@ export function activate(context: vscode.ExtensionContext) {
     stopItem.text = '$(debug-stop)';
     context.subscriptions.push(stopItem);
 
-    pauseItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-    pauseItem.command = CMD.pause;
-    pauseItem.text = '$(debug-pause)';
-    context.subscriptions.push(pauseItem);
+    focusRefreshItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+    focusRefreshItem.command = CMD.focusRefresh;
+    focusRefreshItem.text = '$(refresh)';
+    focusRefreshItem.tooltip = 'Focus Unity window + AssetDatabase.Refresh()';
+    context.subscriptions.push(focusRefreshItem);
 
     context.subscriptions.push(
         vscode.commands.registerCommand(CMD.play, () => callBridge('play')),
         vscode.commands.registerCommand(CMD.stop, () => callBridge('stop')),
-        vscode.commands.registerCommand(CMD.pause, () => callBridge('pause')),
+        vscode.commands.registerCommand(CMD.focusRefresh, () => callBridge('focus-refresh')),
         vscode.commands.registerCommand(CMD.toggle, () => callBridge('toggle')),
         vscode.workspace.onDidChangeConfiguration(e => {
             if (e.affectsConfiguration('unityQuickplay')) {
@@ -67,14 +75,9 @@ function config() {
 
 function applyVisibility() {
     const show = config().get<boolean>('showButtons', true);
-    if (show) {
-        playItem.show();
-        stopItem.show();
-        pauseItem.show();
-    } else {
-        playItem.hide();
-        stopItem.hide();
-        pauseItem.hide();
+    const items = [connectionItem, playItem, stopItem, focusRefreshItem];
+    for (const item of items) {
+        if (show) item.show(); else item.hide();
     }
 }
 
@@ -89,8 +92,10 @@ function restartPolling() {
 }
 
 async function pollOnce(): Promise<void> {
+    const start = Date.now();
     try {
         const body = await httpGet('state', 1500);
+        lastLatencyMs = Date.now() - start;
         lastState = parseState(body);
         lastReachable = true;
     } catch {
@@ -101,16 +106,17 @@ async function pollOnce(): Promise<void> {
 }
 
 function parseState(body: string): BridgeState {
-    const out: Record<string, boolean> = {};
+    const out: Record<string, string> = {};
     for (const part of body.split(';')) {
         const [k, v] = part.split('=');
-        if (k && v) out[k.trim()] = v.trim().toLowerCase() === 'true';
+        if (k && v !== undefined) out[k.trim()] = v.trim();
     }
     if (!('isPlaying' in out)) return null;
     return {
-        isPlaying: !!out['isPlaying'],
-        isPaused: !!out['isPaused'],
-        isCompiling: !!out['isCompiling'],
+        isPlaying: out['isPlaying'].toLowerCase() === 'true',
+        isPaused: out['isPaused']?.toLowerCase() === 'true',
+        isCompiling: out['isCompiling']?.toLowerCase() === 'true',
+        errors: parseInt(out['errors'] ?? '0', 10) || 0,
     };
 }
 
@@ -119,21 +125,38 @@ function renderButtons() {
     const warnBg = new vscode.ThemeColor('statusBarItem.warningBackground');
 
     if (lastReachable === false) {
-        const tooltip = `Unity offline (${config().get<string>('host', 'localhost')}:${config().get<number>('port', 17777)})`;
-        for (const item of [playItem, stopItem, pauseItem]) {
-            item.backgroundColor = errorBg;
-            item.tooltip = tooltip;
+        connectionItem.text = '$(circle-slash) Unity';
+        connectionItem.backgroundColor = errorBg;
+        connectionItem.tooltip = `Unity offline (${config().get<string>('host', 'localhost')}:${config().get<number>('port', 17777)})`;
+        for (const item of [playItem, stopItem, focusRefreshItem]) {
+            item.backgroundColor = undefined;
+            item.tooltip = 'Unity offline';
         }
         return;
     }
 
     const s = lastState;
     if (!s) {
-        for (const item of [playItem, stopItem, pauseItem]) {
-            item.backgroundColor = undefined;
-            item.tooltip = 'Unity Quickplay';
-        }
+        connectionItem.text = '$(question) Unity';
+        connectionItem.backgroundColor = undefined;
+        connectionItem.tooltip = 'Unity bridge replied with unrecognised state';
         return;
+    }
+
+    const compilingBg = new vscode.ThemeColor('statusBarItem.remoteBackground');
+
+    if (s.errors > 0) {
+        connectionItem.text = `$(warning) Unity ${s.errors}`;
+        connectionItem.backgroundColor = warnBg;
+        connectionItem.tooltip = `${s.errors} compile error(s) in last build  •  ${lastLatencyMs} ms`;
+    } else if (s.isCompiling) {
+        connectionItem.text = '$(sync~spin) Unity';
+        connectionItem.backgroundColor = compilingBg;
+        connectionItem.tooltip = `Unity compiling…  •  ${lastLatencyMs} ms`;
+    } else {
+        connectionItem.text = '$(zap) Unity';
+        connectionItem.backgroundColor = undefined;
+        connectionItem.tooltip = `Unity online  •  ${lastLatencyMs} ms`;
     }
 
     playItem.backgroundColor = s.isPlaying ? warnBg : undefined;
@@ -142,8 +165,8 @@ function renderButtons() {
     stopItem.backgroundColor = undefined;
     stopItem.tooltip = s.isPlaying ? 'Exit Play Mode' : 'Stop (already stopped)';
 
-    pauseItem.backgroundColor = s.isPaused ? warnBg : undefined;
-    pauseItem.tooltip = s.isPaused ? 'Unity is paused' : 'Toggle Pause';
+    focusRefreshItem.backgroundColor = undefined;
+    focusRefreshItem.tooltip = 'Focus Unity window + AssetDatabase.Refresh()';
 }
 
 function callBridge(route: string): void {

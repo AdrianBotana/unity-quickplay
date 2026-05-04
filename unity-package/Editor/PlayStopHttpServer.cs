@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Threading;
 using UnityEditor;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 namespace Adrian.Quickplay
 {
@@ -19,6 +22,15 @@ namespace Adrian.Quickplay
         private static volatile bool _cachedIsPlaying;
         private static volatile bool _cachedIsPaused;
         private static volatile bool _cachedIsCompiling;
+        private static volatile int _cachedCompileErrors;
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        private const int SW_RESTORE = 9;
 
         static PlayStopHttpServer()
         {
@@ -120,11 +132,33 @@ namespace Adrian.Quickplay
                 case "step":
                     Enqueue(EditorApplication.Step);
                     return "ok step";
+                case "focus-refresh":
+                    Enqueue(FocusAndRefresh);
+                    return "ok focus-refresh";
                 case "state":
-                    return $"isPlaying={_cachedIsPlaying};isPaused={_cachedIsPaused};isCompiling={_cachedIsCompiling}";
+                    return $"isPlaying={_cachedIsPlaying};isPaused={_cachedIsPaused};isCompiling={_cachedIsCompiling};errors={_cachedCompileErrors}";
                 default:
-                    return "routes: /play /stop /toggle /pause /step /state";
+                    return "routes: /play /stop /toggle /pause /step /focus-refresh /state";
             }
+        }
+
+        private static void FocusAndRefresh()
+        {
+            try
+            {
+                IntPtr handle = Process.GetCurrentProcess().MainWindowHandle;
+                if (handle != IntPtr.Zero)
+                {
+                    ShowWindow(handle, SW_RESTORE);
+                    SetForegroundWindow(handle);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[PlayStopHttpServer] Focus failed: {ex.Message}");
+            }
+
+            AssetDatabase.Refresh();
         }
 
         private static void Enqueue(Action action) => _mainThreadQueue.Enqueue(action);
@@ -134,6 +168,7 @@ namespace Adrian.Quickplay
             _cachedIsPlaying = EditorApplication.isPlaying;
             _cachedIsPaused = EditorApplication.isPaused;
             _cachedIsCompiling = EditorApplication.isCompiling;
+            _cachedCompileErrors = CompileErrorTracker.CurrentErrorCount;
 
             while (_mainThreadQueue.TryDequeue(out var action))
             {
