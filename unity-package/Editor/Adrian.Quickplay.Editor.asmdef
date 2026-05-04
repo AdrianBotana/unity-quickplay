@@ -1,0 +1,16 @@
+{
+    "name": "Adrian.Quickplay.Editor",
+    "rootNamespace": "Adrian.Quickplay",
+    "references": [],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

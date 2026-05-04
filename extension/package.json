@@ -1,0 +1,67 @@
+{
+  "name": "unity-quickplay",
+  "displayName": "Unity Quickplay",
+  "description": "Status bar buttons to control Unity Editor's play/stop/pause from VS Code.",
+  "version": "1.0.0",
+  "publisher": "adrian-botana",
+  "author": {
+    "name": "Adrian Botana"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AdrianBotana/unity-quickplay.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "keywords": ["unity", "playmode", "remote"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "unityQuickplay.play", "title": "Unity Quickplay: Play", "icon": "$(debug-start)" },
+      { "command": "unityQuickplay.stop", "title": "Unity Quickplay: Stop", "icon": "$(debug-stop)" },
+      { "command": "unityQuickplay.pause", "title": "Unity Quickplay: Pause", "icon": "$(debug-pause)" },
+      { "command": "unityQuickplay.toggle", "title": "Unity Quickplay: Toggle Play" }
+    ],
+    "configuration": {
+      "title": "Unity Quickplay",
+      "properties": {
+        "unityQuickplay.host": {
+          "type": "string",
+          "default": "localhost",
+          "description": "HTTP host of the Unity bridge."
+        },
+        "unityQuickplay.port": {
+          "type": "number",
+          "default": 17777,
+          "description": "HTTP port of the Unity bridge."
+        },
+        "unityQuickplay.pollIntervalMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 250,
+          "description": "How often to poll Unity's play state (milliseconds)."
+        },
+        "unityQuickplay.showButtons": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show status bar buttons. Disable to use commands only."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.4.0"
+  }
+}
